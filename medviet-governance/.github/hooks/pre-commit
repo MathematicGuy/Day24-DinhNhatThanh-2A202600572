@@ -1,0 +1,57 @@
+#!/bin/bash
+# Pre-commit hook: chạy security checks trước khi commit
+
+echo "🔍 Running security checks..."
+
+# 1. git-secrets scan
+if command -v git-secrets >/dev/null 2>&1; then
+    git secrets --pre_commit_hook -- "$@"
+    if [ $? -ne 0 ]; then
+        echo "❌ git-secrets found potential secrets! Commit blocked."
+        exit 1
+    fi
+else
+    echo "⚠️ git-secrets not installed, skipping secrets scan."
+fi
+
+# 2. Bandit SAST scan
+echo "🐍 Running Bandit SAST..."
+if [ -f ".venv/Scripts/bandit.exe" ]; then
+    .venv/Scripts/bandit.exe -r src/ -ll -q
+elif [ -f ".venv/Scripts/bandit" ]; then
+    .venv/Scripts/bandit -r src/ -ll -q
+elif [ -f ".venv/bin/bandit" ]; then
+    .venv/bin/bandit -r src/ -ll -q
+elif command -v bandit >/dev/null 2>&1; then
+    bandit -r src/ -ll -q
+else
+    echo "⚠️ bandit not found in virtual environment or PATH, skipping Bandit scan."
+fi
+
+if [ $? -ne 0 ]; then
+    echo "❌ Bandit found security issues! Review above."
+    exit 1
+fi
+
+# 3. pip-audit dependency check
+echo "📦 Checking dependencies for CVEs..."
+# Execute pip-audit using the virtual environment if possible
+if [ -f ".venv/Scripts/pip-audit.exe" ]; then
+    .venv/Scripts/pip-audit.exe --desc on
+elif [ -f ".venv/Scripts/pip-audit" ]; then
+    .venv/Scripts/pip-audit --desc on
+elif [ -f ".venv/bin/pip-audit" ]; then
+    .venv/bin/pip-audit --desc on
+elif command -v pip-audit >/dev/null 2>&1; then
+    pip-audit --desc on
+else
+    echo "⚠️ pip-audit not found in virtual environment or PATH, skipping dependency CVE check."
+fi
+
+if [ $? -ne 0 ]; then
+    echo "⚠️  Vulnerable dependencies found! Update before committing."
+    exit 1
+fi
+
+echo "✅ All security checks passed!"
+exit 0
